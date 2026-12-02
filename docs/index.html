@@ -376,11 +376,11 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
         <code>LD_PRELOAD</code> so the keymap can be compiled from a path we own.
       </p>
       <p class="hint" style="margin-top: 10px;">
-        On Windows the same page works: let TightVNC or UltraVNC listen on <code>5900</code>, run
-        <code>node server.js</code> in this folder, then open <code>http://localhost:3011</code> on the PC — it
-        finds the desktop by itself. From another device on the same network, use
-        <code>http://&lt;pc-name&gt;:3011</code>. A public HTTPS page cannot reach a plain-HTTP PC (browsers block
-        that), so the published copy needs the bridge behind HTTPS first.
+        On Windows, double-click <code>windows\start-deskline.cmd</code> once Node and TightVNC or
+        UltraVNC (on <code>5900</code>) are installed: it starts the bridge and opens
+        <code>http://localhost:3011</code>, which finds the desktop by itself. From another device on the
+        same network, use <code>http://&lt;pc-name&gt;:3011</code>. A public HTTPS page cannot reach a
+        plain-HTTP PC (browsers block that), so the published copy needs the bridge behind HTTPS first.
       </p>
     </section>
 
@@ -626,7 +626,13 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
 
     pairForm.hidden = false;
     if (!pairInput.value) pairInput.value = sessionTarget || savedTarget();
-    if (!pairMsg.textContent) {
+    if (location.protocol === 'https:') {
+      // Every LAN address fails here first, so say it before the attempt, not after.
+      pairInput.placeholder = 'bridge.example.com';
+      if (!pairMsg.textContent) {
+        pairMsg.textContent = 'This page is HTTPS, so the address must answer over HTTPS/WSS.';
+      }
+    } else if (!pairMsg.textContent) {
       pairMsg.textContent = 'Saved in this browser only; nothing leaves the page.';
     }
   }

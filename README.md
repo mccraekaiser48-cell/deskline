@@ -16,6 +16,7 @@ browser ──HTTP──▶ server.js ──static files──▶ index.html
 |---|---|
 | `docs/` | the client page; GitHub Pages serves this folder |
 | `server.js` | static file server + WebSocket→TCP bridge, one port |
+| `windows/start-deskline.cmd` | double-click starter for a Windows PC: installs `ws`, starts the bridge, opens the page |
 | `scripts/` | headless X desktop without root: package fetcher, Xvfb/xterm/x11vnc launcher, the `xkbcomp` shim |
 | `package.json` | the one runtime dependency (`ws`) |
 
@@ -31,9 +32,9 @@ The page looks for a backend in this order, then connects with no further input:
 1. **this origin** — a `HEAD /` carrying the bridge's `x-deskline` header, falling back to
    `GET /healthz` when a proxy strips the header. Serve the page from `server.js` on the PC
    and this is the only step: open `http://localhost:3011` and it connects by itself.
-2. **an address saved once** — typed into "Connect to my PC" (saved in that browser and
-   retried on every load), or opened as `?host=<host[:port]>`, which applies to that visit
-   only so a shared link cannot replace the address a visitor already saved.
+2. **an address saved once** — typed into "Connect to my PC", which stores it in that
+   browser and retries it on every load. A `?host=<host[:port]>` link applies to that visit
+   only, so a shared link cannot replace an address the visitor already saved.
 3. **nothing** — static mode.
 
 | Result | Mode | Behaviour |
@@ -45,6 +46,10 @@ The page looks for a backend in this order, then connects with no further input:
 That is what makes the GitHub Pages copy honest: Pages serves the client but cannot run
 the backend, so the page reports the mode instead of pretending. Same file, two hosts,
 no separate branch to keep in sync by hand.
+
+Development note: the saved-address path is tested by forcing the origin check to fail on a
+page that can still reach a bridge, which exercises the same code. It has not been run
+against a second physical host in this repo's testing.
 
 ## How it works
 
@@ -90,6 +95,11 @@ without root that path cannot be created, so the shim rewrites the command throu
 process is up; that single endpoint is what decides live vs. static.
 
 ## Point it at your own PC
+
+**Windows, one step.** Install Node.js and a VNC server in service mode on `5900`, then
+double-click [`windows/start-deskline.cmd`](windows/start-deskline.cmd): it installs the one
+dependency, starts the bridge and opens <http://localhost:3011>, which finds the desktop
+with nothing configured.
 
 **Same origin is the automatic case.** Run `server.js` on the PC, open
 `http://localhost:3011` there, and the page finds the desktop with nothing configured.
