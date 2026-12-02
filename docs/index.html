@@ -120,6 +120,14 @@
     border-radius: 999px; padding: 4px 10px; backdrop-filter: blur(4px);
   }
 
+  .term { position: absolute; inset: 0; padding: 20px 22px; font-family: var(--mono); font-size: 12.5px; line-height: 1.75; color: #C7D6EE; background: radial-gradient(120% 120% at 50% 0%, #14243D 0%, #0A1424 70%); overflow: hidden; }
+  .term pre { margin: 0; font: inherit; white-space: pre-wrap; }
+  .term .p { color: #6FC3A0; }
+  .term b { color: #EAF2FF; font-weight: 600; }
+  .term .dim { color: #7E93B5; }
+  .term .caret { display: inline-block; width: 7px; height: 13px; background: #C7D6EE; vertical-align: -2px; animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
   .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
   .toolbar .spacer { margin-left: auto; }
   .tool {
@@ -468,29 +476,41 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     setTools(false);
     hintEl.textContent = 'Static build — no streaming backend on this host';
 
-    const img = document.createElement('img');
-    img.src = 'data:image/jpeg;base64,' + POSTER_CHUNKS;
-    img.alt = 'A recorded frame of the live Linux desktop session: a terminal window on a dark desktop.';
-    img.loading = 'eager';
-    screenEl.appendChild(img);
+    // No backend, no framebuffer: show a sample of the session output instead of a
+    // still image, so the published page stays a single self-contained text file.
+    const term = document.createElement('div');
+    term.className = 'term';
+    term.setAttribute('aria-label', 'Sample output from the remote shell');
+    term.innerHTML = [
+      '<pre><b>Cloud desktop</b> <span class="dim">— a real X11 display inside the sandbox</span>',
+      '',
+      '<span class="p">$</span> echo $DISPLAY',
+      ':99',
+      '<span class="p">$</span> uname -sr',
+      'Linux 6.8.0-88-generic',
+      '<span class="p">$</span> x11vnc -display :99 -localhost -nopw -forever -shared',
+      '<span class="dim">The VNC server is up. Streaming the framebuffer over RFB…</span>',
+      '<span class="p">$</span> <span class="caret"></span></pre>',
+    ].join('\n');
+    screenEl.appendChild(term);
 
     const tag = document.createElement('span');
     tag.className = 'screen-tag';
-    tag.textContent = 'Recording of a live session';
+    tag.textContent = 'Sample session';
     screenEl.appendChild(tag);
     bootEl.classList.add('hidden');
 
     noticeTag.textContent = 'Static build';
     noticeEl.classList.remove('live');
     noticeText.innerHTML =
-      'This is the GitHub Pages copy, so there is no streaming backend behind it: the frame above is a ' +
-      'recording of the live session, and the page will not accept input. The live version runs on a host ' +
-      'with the X server and the WebSocket bridge, opened from the Freebuff Browser panel. ' +
+      'This page is hosted on a plain static host, so there is no streaming backend behind it: the panel ' +
+      'above is sample session output, and the viewer will not accept input. The live version runs on a ' +
+      'host with the X server and the WebSocket bridge, opened from the Freebuff Browser panel. ' +
       (reason ? '<em>' + reason + '</em>' : '');
     heroNote.textContent = 'Static build — the client is real, the backend is not here.';
     document.getElementById('hero-dot').classList.add('warn');
     document.getElementById('eyebrow-dot').classList.add('warn');
-    footerMode.textContent = 'Mode: static (recorded framebuffer)';
+    footerMode.textContent = 'Mode: static (no streaming backend on this host)';
   }
 
   function liveMode() {

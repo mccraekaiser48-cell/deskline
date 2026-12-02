@@ -9,7 +9,10 @@ const { WebSocketServer } = require('ws');
 const PORT = Number(process.env.PORT || 3011);
 const VNC_HOST = process.env.VNC_HOST || '127.0.0.1';
 const VNC_PORT = Number(process.env.VNC_PORT || 5900);
-const ROOT = path.join(__dirname, 'public');
+// `public/` is the authoring copy; `docs/` is the published one. Serve whichever exists
+// so a fresh clone (which only has docs/) runs without extra setup.
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const ROOT = fs.existsSync(PUBLIC_DIR) ? PUBLIC_DIR : path.join(__dirname, 'docs');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

@@ -14,13 +14,12 @@ browser ──HTTP──▶ server.js ──static files──▶ index.html
 
 | Path | What it is |
 |---|---|
-| `docs/` | the published page (GitHub Pages serves this folder) |
+| `docs/` | the client page; GitHub Pages serves this folder |
 | `server.js` | static file server + WebSocket→TCP bridge, one port |
 | `package.json` | the one runtime dependency (`ws`) |
 
-The streaming host is not in here: `Xvfb`, `xterm` and `x11vnc` are separate processes
-that the server connects to over loopback. Any VNC server works — that is the whole
-point of the last section.
+The streaming host is not in here: `Xvfb`, `xterm`, `x11vnc` and the noVNC bundle are
+separate. Any VNC server works — that is the point of the last section.
 
 ## Two modes, one page
 
@@ -29,7 +28,7 @@ The page probes `GET /healthz` as it loads:
 | Result | Mode | Behaviour |
 |---|---|---|
 | `200 ok` | **live** | imports noVNC, connects `ws(s)://<host>/websockify`, enables the tools |
-| anything else | **static** | inlines a recorded frame, disables the tools, says so in the banner |
+| anything else | **static** | draws a sample session panel, disables the tools, says so in the banner |
 
 That is what makes the GitHub Pages copy honest: Pages serves the client but cannot run
 the backend, so the page reports the mode instead of pretending. Same file, two hosts,
@@ -57,16 +56,20 @@ text frames are RFB data, not commands.
 The VNC server has no password because it never leaves loopback: only `server.js` can
 reach port 5900, and `server.js` is the process serving the page.
 
-## Run the client
+## Run it
 
 ```sh
 npm install
+# the page imports noVNC from ./vendor/novnc/core/rfb.js, so vendor the bundle next to it:
+npm i @novnc/novnc && cp -r node_modules/@novnc/novnc docs/vendor/novnc
+
 VNC_HOST=127.0.0.1 VNC_PORT=5900 PORT=3011 node server.js
 # → http://localhost:3011
 ```
 
 `PORT`, `VNC_HOST` and `VNC_PORT` are the only knobs. `/healthz` answers `ok` while the
-process is up; that single endpoint is what decides live vs. static.
+process is up; that single endpoint is what decides live vs. static. Without the noVNC
+bundle the page still loads and tells you the bundle is missing.
 
 ## Point it at your own PC
 
@@ -86,11 +89,10 @@ weakly obfuscated, not encrypted.
 
 ## The published page
 
-`docs/` is served by GitHub Pages from `main`. The page is deliberately
-self-contained: the poster is inlined as a data URI and the noVNC bundle is only
-imported at runtime by `connect()`, which the static build never calls. Result: one HTML
-file with no sibling assets, which works on any static host, including opening it from
-disk.
+`docs/` is served by GitHub Pages from `main`. The page is deliberately self-contained:
+no sibling assets, no inlined binaries, and the noVNC bundle is only imported at runtime
+by `connect()`, which the static build never calls. One text file that works on any
+static host, including opening it from disk.
 
 `docs/.nojekyll` stops Pages from running Jekyll over the output.
 
