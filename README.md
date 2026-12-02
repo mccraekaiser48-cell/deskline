@@ -28,18 +28,19 @@ bundle problem and is reported as one, not as a missing desktop.
 
 The page looks for a backend in this order, then connects with no further input:
 
-1. **this origin** — a `HEAD /` that comes back with the bridge's `x-deskline` header (a
-   `GET /healthz` is the equivalent). Serve the page from `server.js` on the PC and this is
-   the only step: open `http://localhost:3011` and it connects by itself.
-2. **an address saved once** — typed into "Connect to my PC", or passed once as
-   `?host=<host[:port]>`. It lives in that browser's localStorage and is retried on every
-   load after that.
+1. **this origin** — a `HEAD /` carrying the bridge's `x-deskline` header, falling back to
+   `GET /healthz` when a proxy strips the header. Serve the page from `server.js` on the PC
+   and this is the only step: open `http://localhost:3011` and it connects by itself.
+2. **an address saved once** — typed into "Connect to my PC" (saved in that browser and
+   retried on every load), or opened as `?host=<host[:port]>`, which applies to that visit
+   only so a shared link cannot replace the address a visitor already saved.
 3. **nothing** — static mode.
 
 | Result | Mode | Behaviour |
 |---|---|---|
-| `200 ok` | **live** | imports noVNC, connects `ws(s)://<host>/websockify`, enables the tools |
-| anything else | **static** | draws a sample session panel, disables the tools, offers the address field |
+| header or `200 ok` | **live** | imports noVNC, connects `ws(s)://<host>/websockify`, enables the tools |
+| nothing answers | **static** | draws a sample session panel, disables the tools, offers the address field |
+| backend answers, client will not load | **client missing** | says the bundle is the problem, not the desktop |
 
 That is what makes the GitHub Pages copy honest: Pages serves the client but cannot run
 the backend, so the page reports the mode instead of pretending. Same file, two hosts,
@@ -97,9 +98,10 @@ same way — the page and the bridge are one origin, so the probe just succeeds.
 
 **From a page hosted elsewhere, nothing is automatic, and that is a browser rule.** A page
 cannot scan a LAN, and a home PC is behind NAT. What this page does instead is remember
-one address: type it into "Connect to my PC", or link it once as
-`?host=<host[:port]>`. It is saved in that browser and retried on every load. Two hard
-limits decide whether that can work:
+one address: type it into "Connect to my PC" (saved in that browser and retried on every
+load), or open a link with `?host=<host[:port]>`, which applies to that visit only so a
+shared link cannot replace the address a visitor already saved. Two hard limits decide
+whether that can work:
 
 - **An HTTPS page can only reach HTTPS/WSS.** `http://192.168.1.20:3011` and `ws://` are
   blocked as mixed content, so the PC needs TLS in front of the bridge (reverse proxy or

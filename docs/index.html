@@ -185,11 +185,11 @@
   .pair label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
   .pair input {
     font-family: var(--mono); font-size: 13px;
-    padding: 7px 10px; width: 200px; max-width: 100%;
+    padding: 10px 11px; width: 210px; max-width: 100%;
     border: 1px solid #E3D2AC; border-radius: 9px; background: #fff; color: var(--ink);
   }
   .pair input:focus { outline: 2px solid #F3DCA9; outline-offset: 1px; border-color: #D9BE84; }
-  .pair .btn { padding: 7px 14px; font-size: 13px; }
+  .pair .btn { padding: 10px 17px; font-size: 13px; }
   .pair-msg { flex-basis: 100%; margin: 0; font-size: 12.5px; color: #7A5710; }
 
   footer { border-top: 1px solid var(--line); padding: 26px 0 40px; margin-top: 20px; }
@@ -341,7 +341,7 @@
         <table class="spec">
           <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td>GET /</td><td>This page. It probes <code>/healthz</code> to decide whether a backend exists.</td></tr>
+            <tr><td>GET /</td><td>This page. It asks its own origin (<code>HEAD /</code>, marked <code>x-deskline</code>) whether a bridge answers, then falls back to a saved address.</td></tr>
             <tr><td>GET /healthz</td><td>Plain <code>ok</code> when the Node server is running; readable cross-origin so a page hosted elsewhere can probe it.</td></tr>
             <tr><td>WS /websockify</td><td>Upgrade → TCP to 5900. Binary frames are RFB, verbatim.</td></tr>
             <tr><td>RFB handshake</td><td><code>RFB 003.008</code> → security type 1 (None) → ServerInit → SetPixelFormat, SetEncodings, then a continuous stream of UpdateRequests.</td></tr>
@@ -475,7 +475,9 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     if (param === null) return savedTarget();
     const parsed = normalizeTarget(param);
     if (parsed === null) return savedTarget();
-    rememberTarget(parsed);
+    // A shared link sets the address for this visit only: opening someone else's
+    // ?host= must not overwrite the address this browser already remembers.
+    sessionTarget = parsed;
     return parsed;
   }
 
@@ -484,10 +486,11 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
   async function servedByBridge() {
     try {
       const res = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-      return res.ok && res.headers.get('x-deskline') === '1';
-    } catch (_) {
-      return false;
-    }
+      if (res.ok && res.headers.get('x-deskline') === '1') return true;
+    } catch (_) { /* fall through to the endpoint check */ }
+    // An older server, or a proxy that strips the header, still answers /healthz. A
+    // bridge that is up must never be reported as missing.
+    return reachable('');
   }
 
   async function reachable(origin) {
@@ -565,7 +568,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     footerMode.textContent = 'Mode: static (client bundle unavailable)';
   }
 
-  function staticMode(reason) {
+  function staticMode(reason, lead) {
     document.body.dataset.mode = 'static';
     setStatus('static', 'No backend');
     setTools(false);
@@ -599,11 +602,16 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
 
     noticeTag.textContent = 'Static build';
     noticeEl.classList.remove('live');
-    noticeText.innerHTML =
-      'No streaming backend answered on this origin, so the panel above is sample output and the viewer ' +
-      'will not accept input. If Deskline is running on your PC, give this page its address once — it is ' +
-      'saved in this browser and tried automatically from then on. ' +
-      (reason ? '<em>' + reason + '</em>' : '');
+    // One owner for the banner: the lead sentence says where the failure was, so the copy
+    // cannot claim "no backend on this origin" when the origin answered and a target did not.
+    const opening = lead
+      ? lead + '. The panel above is sample output and the viewer will not accept input. If Deskline is ' +
+        'running on your PC, give this page its address once — it is saved in this browser and tried ' +
+        'automatically from then on. '
+      : 'No streaming backend answered on this origin, so the panel above is sample output and the viewer ' +
+        'will not accept input. If Deskline is running on your PC, give this page its address once — it is ' +
+        'saved in this browser and tried automatically from then on. ';
+    noticeText.innerHTML = opening + (reason ? '<em>' + reason + '</em>' : '');
     heroNote.textContent = 'No backend here — add your PC’s address below to connect.';
     document.getElementById('hero-dot').classList.add('warn');
     document.getElementById('eyebrow-dot').classList.add('warn');
@@ -617,7 +625,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     footerMode.textContent = 'Mode: static (no streaming backend on this origin)';
 
     pairForm.hidden = false;
-    if (!pairInput.value) pairInput.value = savedTarget();
+    if (!pairInput.value) pairInput.value = sessionTarget || savedTarget();
     if (!pairMsg.textContent) {
       pairMsg.textContent = 'Saved in this browser only; nothing leaves the page.';
     }
@@ -739,9 +747,9 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
   });
 
   async function boot() {
-    pairForm.hidden = true;
     const backend = await resolveBackend();
     if (backend.origin !== undefined) {
+      pairForm.hidden = true;
       activeOrigin = backend.origin;
       liveMode(backend);
       return;
@@ -755,6 +763,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
             'reverse proxy) — or open the page on the PC itself at http://localhost:3011.'
           : `Nothing answered at ${backend.unreachable}. Is node server.js running there, and is port 3011 ` +
             'allowed through that machine’s firewall?',
+        `Nothing answered at ${backend.unreachable}`,
       );
       return;
     }
