@@ -19,14 +19,17 @@ browser ──HTTP──▶ server.js ──static files──▶ index.html
 | `scripts/` | headless X desktop without root: package fetcher, Xvfb/xterm/x11vnc launcher, the `xkbcomp` shim |
 | `package.json` | the one runtime dependency (`ws`) |
 
-The noVNC bundle is not vendored here; the page imports it from `./vendor/novnc` when it
-exists and reports the missing bundle when it does not.
+The noVNC bundle is not vendored here: the page imports `./vendor/novnc` when it exists and
+otherwise falls back to a pinned jsDelivr copy (`@novnc/novnc@1.7.0`), so a page on a plain
+file host can still load a client. If neither loads it says **Client missing**, which is a
+bundle problem and is reported as one, not as a missing desktop.
 
 ## Two modes, one page
 
 The page looks for a backend in this order, then connects with no further input:
 
-1. **this origin** — `GET /healthz`. Serve the page from `server.js` on the PC and this is
+1. **this origin** — a `HEAD /` that comes back with the bridge's `x-deskline` header (a
+   `GET /healthz` is the equivalent). Serve the page from `server.js` on the PC and this is
    the only step: open `http://localhost:3011` and it connects by itself.
 2. **an address saved once** — typed into "Connect to my PC", or passed once as
    `?host=<host[:port]>`. It lives in that browser's localStorage and is retried on every
@@ -110,9 +113,17 @@ Deskline speaks RFB, so it does not care what is behind the bridge.
 
 - **Linux** — `x11vnc -display :0 -localhost -nopw -forever -shared`.
 - **Windows** — TightVNC or UltraVNC bound to loopback, with `server.js` on the same
-  machine (`npm install`, `VNC_PORT=5900 node server.js`) so both ends are local. Screen
-  updates from a desktop compositor are much slower than a 4K60 game feed; for high frame
-  rates Sunshine + Moonlight is the better tool. Deskline is the zero-install,
+  machine so both ends are local:
+
+  ```powershell
+  npm install
+  $env:VNC_PORT=5900; node server.js      # PowerShell
+  set VNC_PORT=5900 && node server.js     # cmd.exe
+  ```
+
+  Then open <http://localhost:3011> — same origin, so it connects with nothing configured.
+  Screen updates from a desktop compositor are much slower than a 4K60 game feed; for high
+  frame rates Sunshine + Moonlight is the better tool. Deskline is the zero-install,
   any-browser path.
 
 Keep the VNC server on `localhost` and let `server.js` be the only thing exposed. If you

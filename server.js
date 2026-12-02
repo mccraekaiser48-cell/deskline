@@ -34,6 +34,7 @@ const server = http.createServer((req, res) => {
       'content-type': 'text/plain',
       'access-control-allow-origin': '*',
       'cache-control': 'no-store',
+      'x-deskline': '1',
     });
     return res.end('ok\n');
   }
@@ -50,6 +51,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'cache-control': 'no-cache',
+      // Lets the page recognise its own origin as a Deskline bridge with a HEAD request, so
+      // the check leaves no 404 in the console of a page hosted somewhere else.
+      'x-deskline': '1',
+      'access-control-expose-headers': 'x-deskline',
     });
     res.end(data);
   });

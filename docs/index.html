@@ -448,6 +448,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     if (!t) return '';
     t = t.replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '');
     if (!/^[A-Za-z0-9.-]+(:\d+)?$/.test(t)) return null;
+    if (t.includes('..') || t.startsWith('.')) return null;
     // A plain-HTTP bridge listens on 3011; an HTTPS page is usually a tunnel on 443.
     const defaultPort = location.protocol === 'https:' ? '' : ':3011';
     return /:\d+$/.test(t) ? t : t + defaultPort;
@@ -478,6 +479,17 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     return parsed;
   }
 
+  // A bridge answers HEAD / with x-deskline, so the same-origin check costs no 404 in the
+  // console — the page you are on is all it reads.
+  async function servedByBridge() {
+    try {
+      const res = await fetch('/', { method: 'HEAD', cache: 'no-store' });
+      return res.ok && res.headers.get('x-deskline') === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function reachable(origin) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2500);
@@ -496,7 +508,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
   }
 
   async function resolveBackend() {
-    if (await reachable('')) return { origin: '' };
+    if (await servedByBridge()) return { origin: '' };
     const target = initialTarget();
     if (!target) return {};
     if (await reachable(originFor(target))) return { origin: target };
@@ -517,47 +529,40 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     return `${proto}//${activeOrigin || location.host}/websockify`;
   }
 
-  async function connect() {
-    setStatus('connecting', 'Connecting');
+  // The vendored copy is used when the repo has one; the pinned CDN copy lets a page served
+  // by a plain file host (no vendor directory) still load a client.
+  const RFB_SOURCES = [
+    './vendor/novnc/core/rfb.js',
+    'https://cdn.jsdelivr.net/npm/@novnc/novnc@1.7.0/core/rfb.js',
+  ];
+
+  async function loadRFB() {
+    for (const spec of RFB_SOURCES) {
+      try {
+        const mod = await import(spec);
+        if (mod && mod.default) return mod.default;
+      } catch (_) { /* try the next source */ }
+    }
+    return null;
+  }
+
+  // A backend answered but the client library could not be fetched: not a missing
+  // desktop, and not a missing address, so it gets its own state instead of "static".
+  function clientMissing() {
+    document.body.dataset.mode = 'static';
+    setStatus('static', 'Client missing');
+    setTools(false);
+    hintEl.textContent = 'The noVNC client could not be loaded';
+    pairMsg.textContent = '';
     bootEl.classList.remove('hidden');
-    bootEl.textContent = 'Preparing the remote framebuffer…';
-
-    let RFB;
-    try {
-      ({ default: RFB } = await import('./vendor/novnc/core/rfb.js'));
-    } catch (err) {
-      staticMode('The noVNC client bundle is not present on this host.');
-      return;
-    }
-
-    if (rfb) {
-      try { rfb.disconnect(); } catch (_) {}
-      rfb = null;
-    }
-
-    rfb = new RFB(screenEl, wsUrl(), { wsProtocols: ['binary'] });
-    rfb.scaleViewport = fitting;
-    rfb.resizeSession = false;
-    rfb.focusOnClick = true;
-    rfb.background = '#0A1424';
-    rfb.clipViewport = false;
-
-    rfb.addEventListener('connect', () => {
-      setStatus('connected', 'Connected');
-      bootEl.classList.add('hidden');
-      hintEl.textContent = 'Click the screen to capture the keyboard';
-    });
-
-    rfb.addEventListener('disconnect', (ev) => {
-      const clean = ev.detail && ev.detail.clean;
-      setStatus('disconnected', clean ? 'Disconnected' : 'Connection lost');
-      bootEl.classList.remove('hidden');
-      bootEl.textContent = clean
-        ? 'Session closed. Press Reconnect to start again.'
-        : 'Could not reach the streaming server. Press Reconnect.';
-    });
-
-    rfb.addEventListener('securityfailure', () => setStatus('disconnected', 'Auth failed'));
+    bootEl.textContent = 'The backend answered, but the client library did not load.';
+    noticeTag.textContent = 'Client missing';
+    noticeEl.classList.remove('live');
+    noticeText.innerHTML =
+      'The address answered, so the desktop is there — but this page could not load the noVNC client, ' +
+      'either from <code>./vendor/novnc</code> or from the pinned CDN copy. That is a missing file or a ' +
+      'blocked network, not a missing backend.';
+    footerMode.textContent = 'Mode: static (client bundle unavailable)';
   }
 
   function staticMode(reason) {
@@ -637,6 +642,54 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     connect();
   }
 
+  async function connect() {
+    setStatus('connecting', 'Connecting');
+    bootEl.classList.remove('hidden');
+    bootEl.textContent = 'Preparing the remote framebuffer…';
+
+    const RFB = await loadRFB();
+    if (!RFB) {
+      clientMissing();
+      return;
+    }
+
+    if (rfb) {
+      try { rfb.disconnect(); } catch (_) {}
+      rfb = null;
+    }
+
+    const session = new RFB(screenEl, wsUrl(), { wsProtocols: ['binary'] });
+    rfb = session;
+    session.scaleViewport = fitting;
+    session.resizeSession = false;
+    session.focusOnClick = true;
+    session.background = '#0A1424';
+    session.clipViewport = false;
+
+    // A replaced session keeps emitting for a moment. Anything that is no longer the
+    // current session is ignored, so a closing one cannot overwrite the new one's status.
+    session.addEventListener('connect', () => {
+      if (rfb !== session) return;
+      setStatus('connected', 'Connected');
+      bootEl.classList.add('hidden');
+      hintEl.textContent = 'Click the screen to capture the keyboard';
+    });
+
+    session.addEventListener('disconnect', (ev) => {
+      if (rfb !== session) return;
+      const clean = ev.detail && ev.detail.clean;
+      setStatus('disconnected', clean ? 'Disconnected' : 'Connection lost');
+      bootEl.classList.remove('hidden');
+      bootEl.textContent = clean
+        ? 'Session closed. Press Reconnect to start again.'
+        : 'Could not reach the streaming server. Press Reconnect.';
+    });
+
+    session.addEventListener('securityfailure', () => {
+      if (rfb === session) setStatus('disconnected', 'Auth failed');
+    });
+  }
+
   document.getElementById('btn-reconnect').addEventListener('click', () => {
     if (document.body.dataset.mode === 'live') connect();
   });
@@ -680,8 +733,9 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     }
     sessionTarget = typed;
     rememberTarget(typed);
-    pairMsg.textContent = typed ? `Checking ${typed}…` : 'Address cleared.';
+    pairMsg.textContent = typed ? `Checking ${typed}…` : '';
     await boot();
+    if (!typed) pairMsg.textContent = 'Address cleared.';
   });
 
   async function boot() {
