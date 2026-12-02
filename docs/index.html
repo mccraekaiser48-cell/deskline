@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Deskline (static build) — your desktop, in a browser tab</title>
+<meta name="description" content="A clientless remote desktop: one WebSocket carries the framebuffer, keyboard, pointer and clipboard. No plugin, no agent on the viewing device." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231B57E8'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E" />
+<style>
+  :root {
+    --ink: #0A1A2F;
+    --ink-soft: #24374F;
+    --muted: #5B6C86;
+    --line: #E2E9F3;
+    --bg: #FFFFFF;
+    --tint: #F5F8FD;
+    --blue: #1B57E8;
+    --blue-dark: #1445BE;
+    --blue-soft: #E8EFFE;
+    --ok: #12A46A;
+    --warn: #C77A0A;
+    --bad: #D0362F;
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(10, 26, 47, .04), 0 12px 32px -12px rgba(10, 26, 47, .18);
+    --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: var(--font);
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.55;
+  }
+  a { color: inherit; text-decoration: none; }
+  code, kbd { font-family: var(--mono); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+
+  header.site {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255, 255, 255, .88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav { display: flex; align-items: center; gap: 34px; height: 68px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.02em; font-size: 17px; }
+  .mark {
+    width: 26px; height: 26px; border-radius: 8px;
+    background: linear-gradient(145deg, #2F6BFF, #1445BE);
+    display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 800;
+    box-shadow: 0 4px 12px -4px rgba(27, 87, 232, .6);
+  }
+  .links { display: flex; gap: 24px; margin-left: 8px; }
+  .links a { color: var(--ink-soft); font-size: 14.5px; font-weight: 500; }
+  .links a:hover { color: var(--blue); }
+  .nav-cta { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  .nav-cta .ghost { font-size: 14.5px; font-weight: 500; color: var(--ink-soft); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    border: 1px solid transparent; border-radius: 999px;
+    padding: 11px 20px; font: inherit; font-size: 14.5px; font-weight: 600;
+    cursor: pointer; transition: .16s ease;
+  }
+  .btn-primary { background: var(--blue); color: #fff; box-shadow: 0 6px 18px -8px rgba(27, 87, 232, .8); }
+  .btn-primary:hover { background: var(--blue-dark); transform: translateY(-1px); }
+  .btn-quiet { background: #fff; border-color: var(--line); color: var(--ink); }
+  .btn-quiet:hover { border-color: #C9D6E8; background: var(--tint); }
+  .btn[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
+
+  .hero { display: grid; grid-template-columns: 1fr 1.15fr; gap: 52px; align-items: center; padding: 66px 0 30px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--blue); background: var(--blue-soft);
+    border-radius: 999px; padding: 6px 12px; margin-bottom: 20px;
+  }
+  h1 { font-size: 52px; line-height: 1.06; letter-spacing: -.035em; margin: 0 0 18px; font-weight: 700; }
+  h1 .accent { color: var(--blue); }
+  .lede { font-size: 17.5px; color: var(--muted); margin: 0 0 28px; max-width: 46ch; }
+  .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+  .hero-note { margin-top: 18px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(18, 164, 106, .14); flex: none; }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 0 3px rgba(199, 122, 10, .16); }
+
+  .viewer { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); overflow: hidden; }
+  .chrome { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); background: var(--tint); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+  .dots i:nth-child(1) { background: #FF5F57; }
+  .dots i:nth-child(2) { background: #FEBC2E; }
+  .dots i:nth-child(3) { background: #28C840; }
+  .chrome .title { font-size: 12.5px; color: var(--muted); margin: 0 auto; font-family: var(--mono); }
+  .status {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px;
+  }
+  .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .status[data-state="connected"] i { background: var(--ok); }
+  .status[data-state="disconnected"] i { background: var(--bad); }
+  .status[data-state="static"] i { background: var(--warn); }
+
+  .screen { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0A1424; overflow: hidden; }
+  .screen canvas { outline: none; }
+  .screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .screen-boot {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px;
+    color: #8FA6C6; font-size: 13.5px; letter-spacing: .02em;
+    background: radial-gradient(120% 120% at 50% 0%, #14243D 0%, #0A1424 70%);
+    pointer-events: none; transition: opacity .3s ease;
+  }
+  .screen-boot.hidden { opacity: 0; }
+  .screen-tag {
+    position: absolute; left: 12px; bottom: 12px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: .02em;
+    color: #E7EFFC; background: rgba(10, 20, 36, .78); border: 1px solid rgba(122, 156, 205, .35);
+    border-radius: 999px; padding: 4px 10px; backdrop-filter: blur(4px);
+  }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
+  .toolbar .spacer { margin-left: auto; }
+  .tool {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink-soft);
+    border-radius: 9px; padding: 7px 11px; font: inherit; font-size: 12.5px; font-weight: 500;
+    cursor: pointer; transition: .15s ease;
+  }
+  .tool:hover:not([disabled]) { background: var(--tint); border-color: #C9D6E8; color: var(--ink); }
+  .tool.on { background: var(--blue-soft); border-color: #BBD0FB; color: var(--blue-dark); }
+  .tool[disabled] { opacity: .5; cursor: not-allowed; }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  section { padding: 46px 0; }
+  .section-head { margin-bottom: 26px; max-width: 62ch; }
+  .section-head h2 { font-size: 30px; letter-spacing: -.025em; margin: 0 0 8px; font-weight: 700; }
+  .section-head p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  h3 { letter-spacing: -.01em; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 22px; background: #fff; transition: .18s ease; }
+  .card:hover { border-color: #C9D6E8; box-shadow: var(--shadow); transform: translateY(-2px); }
+  .card .icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--blue-soft); color: var(--blue); margin-bottom: 14px; font-size: 16px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .step { padding: 20px 22px; border-left: 2px solid var(--blue-soft); }
+  .step em { font-style: normal; color: var(--blue); font-weight: 700; font-size: 12px; letter-spacing: .08em; }
+  .step strong { display: block; font-size: 14.5px; margin: 4px 0 4px; }
+  .step span { color: var(--muted); font-size: 13.5px; }
+
+  table.spec { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.spec th, table.spec td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.spec th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; background: var(--tint); }
+  table.spec td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; color: var(--blue-dark); }
+  table.spec tr:last-child td { border-bottom: 0; }
+  .table-wrap { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+
+  pre.code {
+    margin: 0; padding: 18px 20px; background: #0B1728; color: #D8E4F8;
+    border-radius: 14px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.65;
+  }
+  pre.code .c { color: #7E93B5; }
+  pre.code .p { color: #6FC3A0; }
+
+  .notice { display: flex; gap: 14px; align-items: flex-start; border: 1px solid #F2D9A8; background: #FFFBF2; border-radius: 14px; padding: 16px 18px; margin: 12px 0 0; }
+  .notice .tag { font-size: 12px; font-weight: 700; color: #8A5A00; background: #FCEBC8; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+  .notice p { margin: 0; font-size: 13.5px; color: #6B4B00; }
+  .notice.live { border-color: #BFE6D2; background: #F4FDF8; }
+  .notice.live .tag { color: #0B6B45; background: #D8F3E4; }
+  .notice.live p { color: #14563C; }
+
+  footer { border-top: 1px solid var(--line); padding: 26px 0 40px; margin-top: 20px; }
+  footer .wrap { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  footer p { margin: 0; color: var(--muted); font-size: 13px; }
+  footer code { font-size: 12px; background: var(--tint); padding: 2px 6px; border-radius: 6px; }
+
+  /* poster mode: only the framebuffer, at native size, for screenshots/OG images */
+  body[data-view="poster"] header.site,
+  body[data-view="poster"] .hero-copy,
+  body[data-view="poster"] .notice,
+  body[data-view="poster"] section,
+  body[data-view="poster"] footer,
+  body[data-view="poster"] .chrome,
+  body[data-view="poster"] .toolbar { display: none; }
+  body[data-view="poster"] .wrap { max-width: none; padding: 0; }
+  body[data-view="poster"] .hero { display: block; padding: 0; }
+  body[data-view="poster"] .viewer { border: 0; border-radius: 0; box-shadow: none; }
+  body[data-view="poster"] .screen { aspect-ratio: auto; height: 100vh; }
+
+  @media (max-width: 940px) {
+    .hero { grid-template-columns: 1fr; gap: 34px; padding-top: 44px; }
+    h1 { font-size: 40px; }
+    .grid3, .steps { grid-template-columns: 1fr; }
+    .links { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#top"><span class="mark">D</span> Deskline</a>
+      <div class="links">
+        <a href="#session">Session</a>
+        <a href="#how">How it works</a>
+        <a href="#under">Under the hood</a>
+        <a href="#run">Run it</a>
+      </div>
+      <div class="nav-cta">
+        <a class="ghost" href="#under">Docs</a>
+        <button class="btn btn-primary" id="nav-launch">Launch session</button>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap">
+    <section class="hero" style="padding-bottom: 10px;">
+      <div class="hero-copy">
+        <span class="eyebrow"><span class="dot" id="eyebrow-dot"></span> Clientless remote desktop</span>
+        <h1>Your desktop,<br />in a <span class="accent">browser tab</span>.</h1>
+        <p class="lede">
+          One WebSocket carries the screen, keyboard, pointer and clipboard. No plugin,
+          no extension, nothing to install on the device you view from.
+        </p>
+        <div class="hero-actions">
+          <button class="btn btn-primary" id="hero-launch">Launch session</button>
+          <a class="btn btn-quiet" href="#how">How it works</a>
+        </div>
+        <p class="hero-note"><span class="dot" id="hero-dot"></span> <span id="hero-note-text">Checking this host for a streaming backend…</span></p>
+      </div>
+
+      <div class="viewer" id="session">
+        <div class="chrome">
+          <div class="dots"><i></i><i></i><i></i></div>
+          <div class="title">deskline / session 01</div>
+          <div class="status" id="status" data-state="connecting"><i></i><span>Connecting</span></div>
+        </div>
+        <div class="screen" id="screen">
+          <div class="screen-boot" id="boot">Preparing the remote framebuffer…</div>
+        </div>
+        <div class="toolbar">
+          <button class="tool" id="btn-full" disabled>⤢ Fullscreen</button>
+          <button class="tool on" id="btn-fit" disabled>Fit to window</button>
+          <button class="tool" id="btn-reconnect" disabled>↻ Reconnect</button>
+          <span class="spacer"></span>
+          <span class="hint" id="hint">Click the screen to capture the keyboard</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="notice" id="notice">
+      <span class="tag" id="notice-tag">Checking host</span>
+      <p id="notice-text">
+        Looking for a streaming backend on this origin…
+      </p>
+    </div>
+
+    <section id="how">
+      <div class="section-head">
+        <h2>How it works</h2>
+        <p>Three pieces, one port, no plugin. The browser talks RFB — the protocol VNC has used since 1998 — wrapped in a WebSocket.</p>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <em>01</em>
+          <strong>A desktop that has no monitor</strong>
+          <span>Xvfb allocates a 1600×900×24 framebuffer in memory and runs an X11 server against it. A terminal draws into that buffer. Nothing is photographed; the pixels are the actual display output.</span>
+        </div>
+        <div class="step">
+          <em>02</em>
+          <strong>A server that speaks RFB</strong>
+          <span>x11vnc attaches to that display and listens on <code>127.0.0.1:5900</code>. It tracks damaged rectangles and sends only what changed, zlib- or raw-encoded, a frame at a time.</span>
+        </div>
+        <div class="step">
+          <em>03</em>
+          <strong>A bridge the browser can use</strong>
+          <span>Browsers cannot open a raw TCP socket, so Node accepts an HTTP <code>Upgrade</code> on <code>/websockify</code> and pipes those bytes to port 5900. The same process serves this page, so there is exactly one origin.</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="under">
+      <div class="section-head">
+        <h2>Under the hood</h2>
+        <p>What runs, what it listens on, and the exact conversation the browser has with the desktop.</p>
+      </div>
+      <div class="table-wrap" style="margin-bottom: 18px;">
+        <table class="spec">
+          <thead><tr><th>Process</th><th>Role</th><th>Listens on</th></tr></thead>
+          <tbody>
+            <tr><td>Xvfb</td><td>Virtual X11 server holding the framebuffer</td><td>unix socket <code>:99</code></td></tr>
+            <tr><td>xterm</td><td>The application drawing into that framebuffer</td><td>—</td></tr>
+            <tr><td>x11vnc</td><td>RFB 3.8 server, damage-driven update loop</td><td><code>127.0.0.1:5900</code></td></tr>
+            <tr><td>server.js</td><td>Static files + WebSocket↔TCP bridge</td><td><code>0.0.0.0:3011</code></td></tr>
+            <tr><td>noVNC 1.7</td><td>Client: decodes RFB, renders to canvas, sends input</td><td>runs in your tab</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table class="spec">
+          <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>GET /</td><td>This page. It probes <code>/healthz</code> to decide whether a backend exists.</td></tr>
+            <tr><td>GET /healthz</td><td>Plain <code>ok</code> when the Node server is running.</td></tr>
+            <tr><td>WS /websockify</td><td>Upgrade → TCP to 5900. Binary frames are RFB, verbatim.</td></tr>
+            <tr><td>RFB handshake</td><td><code>RFB 003.008</code> → security type 1 (None) → ServerInit → SetPixelFormat, SetEncodings, then a continuous stream of UpdateRequests.</td></tr>
+            <tr><td>Input</td><td>Pointer and key events are RFB messages back over the same socket: no HTTP calls per keypress.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint" style="margin-top: 14px;">
+        The VNC server has no password because it never leaves loopback: only the Node process can reach
+        port 5900, and the Node process is the thing serving this page.
+      </p>
+    </section>
+
+    <section id="run">
+      <div class="section-head">
+        <h2>Run it yourself</h2>
+        <p>Linux, no root required. The X server and VNC server are extracted from Ubuntu packages into <code>./deps-root</code>.</p>
+      </div>
+      <pre class="code"><span class="c"># 1. fetch the X server, VNC server and a terminal — no apt, no sudo</span>
+python3 scripts/fetch-debs.py xvfb x11vnc x11-xkb-utils xkb-data xterm x11-xserver-utils
+gcc -shared -fPIC -O2 -o deps-root/lib/xkbshim.so scripts/xkbshim.c -ldl
+
+<span class="c"># 2. start the desktop and the RFB server on 127.0.0.1:5900</span>
+./scripts/start-desktop.sh
+
+<span class="c"># 3. serve this page and the WebSocket bridge on one port</span>
+npm install
+node server.js            <span class="c"># → http://localhost:3011</span></pre>
+      <p class="hint" style="margin-top: 12px;">
+        The X server hardcodes <code>/usr/bin/xkbcomp</code>; <code>xkbshim.so</code> rewrites that call through
+        <code>LD_PRELOAD</code> so the keymap can be compiled from a path we own.
+      </p>
+    </section>
+
+    <section id="features" style="padding-top: 10px;">
+      <div class="section-head">
+        <h2>Built for the browser you already have</h2>
+        <p>No agent, no extension, no admin rights on the viewing device.</p>
+      </div>
+      <div class="grid3">
+        <div class="card">
+          <div class="icon">⌁</div>
+          <h3>One connection</h3>
+          <p>A single WebSocket carries framebuffer, input and clipboard, so it survives proxies and school networks.</p>
+        </div>
+        <div class="card">
+          <div class="icon">◫</div>
+          <h3>Zero install</h3>
+          <p>Works in any HTML5 browser: Chromebooks, tablets, locked-down laptops.</p>
+        </div>
+        <div class="card">
+          <div class="icon">◎</div>
+          <h3>Real input</h3>
+          <p>Pointer, wheel, keyboard and touch go to the remote session — not a picture of one.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Deskline · noVNC client · <code>ws /websockify</code> → <code>tcp 5900</code></p>
+    <p style="margin-left:auto;" id="footer-mode">Detecting mode…</p>
+  </div>
+</footer>
+
+<script type="module">
+  const screenEl = document.getElementById('screen');
+  const bootEl = document.getElementById('boot');
+  const statusEl = document.getElementById('status');
+  const hintEl = document.getElementById('hint');
+  const noticeEl = document.getElementById('notice');
+  const noticeTag = document.getElementById('notice-tag');
+  const noticeText = document.getElementById('notice-text');
+  const heroNote = document.getElementById('hero-note-text');
+  const footerMode = document.getElementById('footer-mode');
+  const buttons = ['btn-full', 'btn-fit', 'btn-reconnect'].map((id) => document.getElementById(id));
+
+  const params = new URLSearchParams(location.search);
+  const posterMode = params.has('poster');
+
+  let rfb = null;
+  let fitting = true;
+
+  function setStatus(state, label) {
+    statusEl.dataset.state = state;
+    statusEl.querySelector('span').textContent = label;
+  }
+
+  function setTools(enabled) {
+    for (const b of buttons) b.disabled = !enabled;
+  }
+
+  function wsUrl() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}/websockify`;
+  }
+
+  async function probe() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch('healthz', { signal: controller.signal, cache: 'no-store' });
+      return res.ok;
+    } catch (_) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function connect() {
+    setStatus('connecting', 'Connecting');
+    bootEl.classList.remove('hidden');
+    bootEl.textContent = 'Preparing the remote framebuffer…';
+
+    let RFB;
+    try {
+      ({ default: RFB } = await import('./vendor/novnc/core/rfb.js'));
+    } catch (err) {
+      staticMode('The noVNC client bundle is not present on this host.');
+      return;
+    }
+
+    if (rfb) {
+      try { rfb.disconnect(); } catch (_) {}
+      rfb = null;
+    }
+
+    rfb = new RFB(screenEl, wsUrl(), { wsProtocols: ['binary'] });
+    rfb.scaleViewport = fitting;
+    rfb.resizeSession = false;
+    rfb.focusOnClick = true;
+    rfb.background = '#0A1424';
+    rfb.clipViewport = false;
+
+    rfb.addEventListener('connect', () => {
+      setStatus('connected', 'Connected');
+      bootEl.classList.add('hidden');
+      hintEl.textContent = 'Click the screen to capture the keyboard';
+    });
+
+    rfb.addEventListener('disconnect', (ev) => {
+      const clean = ev.detail && ev.detail.clean;
+      setStatus('disconnected', clean ? 'Disconnected' : 'Connection lost');
+      bootEl.classList.remove('hidden');
+      bootEl.textContent = clean
+        ? 'Session closed. Press Reconnect to start again.'
+        : 'Could not reach the streaming server. Press Reconnect.';
+    });
+
+    rfb.addEventListener('securityfailure', () => setStatus('disconnected', 'Auth failed'));
+  }
+
+  function staticMode(reason) {
+    document.body.dataset.mode = 'static';
+    setStatus('static', 'Recorded');
+    setTools(false);
+    hintEl.textContent = 'Static build — no streaming backend on this host';
+
+    const img = document.createElement('img');
+    img.src = 'data:image/jpeg;base64,' + POSTER_CHUNKS;
+    img.alt = 'A recorded frame of the live Linux desktop session: a terminal window on a dark desktop.';
+    img.loading = 'eager';
+    screenEl.appendChild(img);
+
+    const tag = document.createElement('span');
+    tag.className = 'screen-tag';
+    tag.textContent = 'Recording of a live session';
+    screenEl.appendChild(tag);
+    bootEl.classList.add('hidden');
+
+    noticeTag.textContent = 'Static build';
+    noticeEl.classList.remove('live');
+    noticeText.innerHTML =
+      'This is the GitHub Pages copy, so there is no streaming backend behind it: the frame above is a ' +
+      'recording of the live session, and the page will not accept input. The live version runs on a host ' +
+      'with the X server and the WebSocket bridge, opened from the Freebuff Browser panel. ' +
+      (reason ? '<em>' + reason + '</em>' : '');
+    heroNote.textContent = 'Static build — the client is real, the backend is not here.';
+    document.getElementById('hero-dot').classList.add('warn');
+    document.getElementById('eyebrow-dot').classList.add('warn');
+    footerMode.textContent = 'Mode: static (recorded framebuffer)';
+  }
+
+  function liveMode() {
+    document.body.dataset.mode = 'live';
+    setTools(true);
+    noticeEl.classList.add('live');
+    noticeTag.textContent = 'Live';
+    noticeText.innerHTML =
+      'You are connected to a real Linux desktop (Xvfb + xterm) running inside this chat\'s cloud sandbox, ' +
+      'streamed over RFB-in-WebSocket. It proves the browser path end to end — but it is <strong>not your ' +
+      'Windows PC</strong>. To reach your own machine, run the same client where that machine lives.';
+    heroNote.textContent = 'Live session — click the screen, then type.';
+    footerMode.textContent = 'Mode: live (RFB over WebSocket)';
+    connect();
+  }
+
+  document.getElementById('btn-reconnect').addEventListener('click', () => {
+    if (document.body.dataset.mode === 'live') connect();
+  });
+
+  document.getElementById('btn-fit').addEventListener('click', (e) => {
+    fitting = !fitting;
+    if (rfb) rfb.scaleViewport = fitting;
+    e.currentTarget.classList.toggle('on', fitting);
+    e.currentTarget.textContent = fitting ? 'Fit to window' : 'Actual size';
+  });
+
+  document.getElementById('btn-full').addEventListener('click', () => {
+    const box = document.getElementById('session');
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (box.requestFullscreen) box.requestFullscreen();
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (!rfb || !rfb.clipboardPasteFrom) return;
+    const text = (e.clipboardData || window.clipboardData)?.getData('text');
+    if (text) rfb.clipboardPasteFrom(text);
+  });
+
+  for (const id of ['hero-launch', 'nav-launch']) {
+    document.getElementById(id).addEventListener('click', () => {
+      document.getElementById('session').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (rfb) rfb.focus();
+    });
+  }
+
+  if (posterMode) {
+    document.body.dataset.view = 'poster';
+    document.body.dataset.mode = 'live';
+    connect();
+  } else {
+    const live = await probe();
+    if (live) liveMode();
+    else staticMode();
+  }
+</script>
+</body>
+</html>
