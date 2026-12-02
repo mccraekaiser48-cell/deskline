@@ -179,6 +179,18 @@
   .notice.live { border-color: #BFE6D2; background: #F4FDF8; }
   .notice.live .tag { color: #0B6B45; background: #D8F3E4; }
   .notice.live p { color: #14563C; }
+  .notice-body { flex: 1; min-width: 0; }
+  .pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .pair[hidden] { display: none; }
+  .pair label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+  .pair input {
+    font-family: var(--mono); font-size: 13px;
+    padding: 7px 10px; width: 200px; max-width: 100%;
+    border: 1px solid #E3D2AC; border-radius: 9px; background: #fff; color: var(--ink);
+  }
+  .pair input:focus { outline: 2px solid #F3DCA9; outline-offset: 1px; border-color: #D9BE84; }
+  .pair .btn { padding: 7px 14px; font-size: 13px; }
+  .pair-msg { flex-basis: 100%; margin: 0; font-size: 12.5px; color: #7A5710; }
 
   footer { border-top: 1px solid var(--line); padding: 26px 0 40px; margin-top: 20px; }
   footer .wrap { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
@@ -270,9 +282,18 @@
 
     <div class="notice" id="notice">
       <span class="tag" id="notice-tag">Checking host</span>
-      <p id="notice-text">
-        Looking for a streaming backend on this origin…
-      </p>
+      <div class="notice-body">
+        <p id="notice-text">
+          Looking for a streaming backend on this origin…
+        </p>
+        <form class="pair" id="pair" hidden>
+          <label for="pair-input">Connect to my PC</label>
+          <input id="pair-input" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="192.168.1.20:3011" aria-describedby="pair-msg" />
+          <button class="btn btn-quiet" type="submit">Connect</button>
+          <p class="pair-msg" id="pair-msg" role="status"></p>
+        </form>
+      </div>
     </div>
 
     <section id="how">
@@ -321,7 +342,7 @@
           <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
           <tbody>
             <tr><td>GET /</td><td>This page. It probes <code>/healthz</code> to decide whether a backend exists.</td></tr>
-            <tr><td>GET /healthz</td><td>Plain <code>ok</code> when the Node server is running.</td></tr>
+            <tr><td>GET /healthz</td><td>Plain <code>ok</code> when the Node server is running; readable cross-origin so a page hosted elsewhere can probe it.</td></tr>
             <tr><td>WS /websockify</td><td>Upgrade → TCP to 5900. Binary frames are RFB, verbatim.</td></tr>
             <tr><td>RFB handshake</td><td><code>RFB 003.008</code> → security type 1 (None) → ServerInit → SetPixelFormat, SetEncodings, then a continuous stream of UpdateRequests.</td></tr>
             <tr><td>Input</td><td>Pointer and key events are RFB messages back over the same socket: no HTTP calls per keypress.</td></tr>
@@ -353,6 +374,13 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
       <p class="hint" style="margin-top: 12px;">
         The X server hardcodes <code>/usr/bin/xkbcomp</code>; <code>xkbshim.so</code> rewrites that call through
         <code>LD_PRELOAD</code> so the keymap can be compiled from a path we own.
+      </p>
+      <p class="hint" style="margin-top: 10px;">
+        On Windows the same page works: let TightVNC or UltraVNC listen on <code>5900</code>, run
+        <code>node server.js</code> in this folder, then open <code>http://localhost:3011</code> on the PC — it
+        finds the desktop by itself. From another device on the same network, use
+        <code>http://&lt;pc-name&gt;:3011</code>. A public HTTPS page cannot reach a plain-HTTP PC (browsers block
+        that), so the published copy needs the bridge behind HTTPS first.
       </p>
     </section>
 
@@ -400,9 +428,80 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
   const heroNote = document.getElementById('hero-note-text');
   const footerMode = document.getElementById('footer-mode');
   const buttons = ['btn-full', 'btn-fit', 'btn-reconnect'].map((id) => document.getElementById(id));
+  const pairForm = document.getElementById('pair');
+  const pairInput = document.getElementById('pair-input');
+  const pairMsg = document.getElementById('pair-msg');
 
   let rfb = null;
   let fitting = true;
+
+  // ---- which backend to talk to ------------------------------------------
+  // Same origin wins when something answers there, so a copy served by server.js (on the
+  // PC itself) needs no setup at all. A copy on a plain file host uses an address saved
+  // once in this browser, or ?host=<host:port>, so later visits connect on their own.
+  const TARGET_KEY = 'deskline.target.v1';
+  let activeOrigin = ''; // '' means "this origin"
+  let sessionTarget = null; // an address used in this page even if storage is blocked
+
+  function normalizeTarget(raw) {
+    let t = String(raw == null ? '' : raw).trim();
+    if (!t) return '';
+    t = t.replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '');
+    if (!/^[A-Za-z0-9.-]+(:\d+)?$/.test(t)) return null;
+    // A plain-HTTP bridge listens on 3011; an HTTPS page is usually a tunnel on 443.
+    const defaultPort = location.protocol === 'https:' ? '' : ':3011';
+    return /:\d+$/.test(t) ? t : t + defaultPort;
+  }
+
+  function originFor(target) {
+    return `${location.protocol === 'https:' ? 'https' : 'http'}://${target}`;
+  }
+
+  function savedTarget() {
+    try { return localStorage.getItem(TARGET_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function rememberTarget(t) {
+    try {
+      if (t) localStorage.setItem(TARGET_KEY, t);
+      else localStorage.removeItem(TARGET_KEY);
+    } catch (_) { /* private mode: the address just will not persist */ }
+  }
+
+  function initialTarget() {
+    if (sessionTarget !== null) return sessionTarget;
+    const param = new URLSearchParams(location.search).get('host');
+    if (param === null) return savedTarget();
+    const parsed = normalizeTarget(param);
+    if (parsed === null) return savedTarget();
+    rememberTarget(parsed);
+    return parsed;
+  }
+
+  async function reachable(origin) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(`${origin}/healthz`, {
+        signal: controller.signal,
+        cache: 'no-store',
+        mode: 'cors',
+      });
+      return res.ok;
+    } catch (_) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function resolveBackend() {
+    if (await reachable('')) return { origin: '' };
+    const target = initialTarget();
+    if (!target) return {};
+    if (await reachable(originFor(target))) return { origin: target };
+    return { unreachable: target };
+  }
 
   function setStatus(state, label) {
     statusEl.dataset.state = state;
@@ -415,20 +514,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
 
   function wsUrl() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/websockify`;
-  }
-
-  async function probe() {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-    try {
-      const res = await fetch('healthz', { signal: controller.signal, cache: 'no-store' });
-      return res.ok;
-    } catch (_) {
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
+    return `${proto}//${activeOrigin || location.host}/websockify`;
   }
 
   async function connect() {
@@ -476,9 +562,12 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
 
   function staticMode(reason) {
     document.body.dataset.mode = 'static';
-    setStatus('static', 'Recorded');
+    setStatus('static', 'No backend');
     setTools(false);
-    hintEl.textContent = 'Static build — no streaming backend on this host';
+    hintEl.textContent = 'No streaming backend — point the page at your PC below';
+
+    // boot() can run more than once (a saved address gets retried), so never stack panels.
+    for (const old of screenEl.querySelectorAll('.term, .screen-tag')) old.remove();
 
     // No backend, no framebuffer: show a sample of the session output instead of a
     // still image, so the page stays a single self-contained text file.
@@ -506,11 +595,11 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     noticeTag.textContent = 'Static build';
     noticeEl.classList.remove('live');
     noticeText.innerHTML =
-      'This page is hosted on a plain static host, so there is no streaming backend behind it: the panel ' +
-      'above is sample session output, and the viewer will not accept input. The live version runs on a ' +
-      'host with the X server and the WebSocket bridge, opened from the Freebuff Browser panel. ' +
+      'No streaming backend answered on this origin, so the panel above is sample output and the viewer ' +
+      'will not accept input. If Deskline is running on your PC, give this page its address once — it is ' +
+      'saved in this browser and tried automatically from then on. ' +
       (reason ? '<em>' + reason + '</em>' : '');
-    heroNote.textContent = 'Static build — the client is real, the backend is not here.';
+    heroNote.textContent = 'No backend here — add your PC’s address below to connect.';
     document.getElementById('hero-dot').classList.add('warn');
     document.getElementById('eyebrow-dot').classList.add('warn');
 
@@ -520,20 +609,31 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     if (quiet) quiet.style.display = 'none';
     document.getElementById('hero-launch').textContent = 'See how it works';
     document.getElementById('nav-launch').textContent = 'How it works';
-    footerMode.textContent = 'Mode: static (no streaming backend on this host)';
+    footerMode.textContent = 'Mode: static (no streaming backend on this origin)';
+
+    pairForm.hidden = false;
+    if (!pairInput.value) pairInput.value = savedTarget();
+    if (!pairMsg.textContent) {
+      pairMsg.textContent = 'Saved in this browser only; nothing leaves the page.';
+    }
   }
 
-  function liveMode() {
+  function liveMode(backend) {
+    const remote = backend && backend.origin;
     document.body.dataset.mode = 'live';
     setTools(true);
     noticeEl.classList.add('live');
     noticeTag.textContent = 'Live';
-    noticeText.innerHTML =
-      'You are connected to a real Linux desktop (Xvfb + xterm) running inside this chat\'s cloud sandbox, ' +
-      'streamed over RFB-in-WebSocket. It proves the browser path end to end — but it is <strong>not your ' +
-      'Windows PC</strong>. To reach your own machine, run the same client where that machine lives.';
-    heroNote.textContent = 'Live session — click the screen, then type.';
-    footerMode.textContent = 'Mode: live (RFB over WebSocket)';
+    noticeText.innerHTML = remote
+      ? 'Connected to <strong>' + remote + '</strong> over RFB-in-WebSocket. Whatever VNC server answers there ' +
+        'is what this screen shows — on your own machine, that is your machine.'
+      : 'You are connected to a real Linux desktop (Xvfb + xterm) running inside this chat\'s cloud sandbox, ' +
+        'streamed over RFB-in-WebSocket. It proves the browser path end to end — but it is <strong>not your ' +
+        'Windows PC</strong>. To reach your own machine, run the same client where that machine lives.';
+    heroNote.textContent = remote
+      ? `Live session on ${remote} — click the screen, then type.`
+      : 'Live session — click the screen, then type.';
+    footerMode.textContent = remote ? `Mode: live (${remote})` : 'Mode: live (RFB over WebSocket)';
     connect();
   }
 
@@ -571,9 +671,44 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     });
   }
 
-  const live = await probe();
-  if (live) liveMode();
-  else staticMode();
+  pairForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const typed = normalizeTarget(pairInput.value);
+    if (typed === null) {
+      pairMsg.textContent = 'Use a host or host:port, like 192.168.1.20:3011.';
+      return;
+    }
+    sessionTarget = typed;
+    rememberTarget(typed);
+    pairMsg.textContent = typed ? `Checking ${typed}…` : 'Address cleared.';
+    await boot();
+  });
+
+  async function boot() {
+    pairForm.hidden = true;
+    const backend = await resolveBackend();
+    if (backend.origin !== undefined) {
+      activeOrigin = backend.origin;
+      liveMode(backend);
+      return;
+    }
+    if (backend.unreachable) {
+      pairMsg.textContent = `No answer from ${backend.unreachable}.`;
+      staticMode(
+        location.protocol === 'https:'
+          ? `Nothing answered at ${backend.unreachable}. A browser will not let an HTTPS page reach a plain ` +
+            'http:// bridge or an insecure ws:// socket, so put the bridge behind HTTPS/WSS (a tunnel or a ' +
+            'reverse proxy) — or open the page on the PC itself at http://localhost:3011.'
+          : `Nothing answered at ${backend.unreachable}. Is node server.js running there, and is port 3011 ` +
+            'allowed through that machine’s firewall?',
+      );
+      return;
+    }
+    pairMsg.textContent = '';
+    staticMode();
+  }
+
+  boot();
 </script>
 </body>
 </html>

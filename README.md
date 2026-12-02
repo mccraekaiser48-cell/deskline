@@ -24,12 +24,19 @@ exists and reports the missing bundle when it does not.
 
 ## Two modes, one page
 
-The page probes `GET /healthz` as it loads:
+The page looks for a backend in this order, then connects with no further input:
+
+1. **this origin** — `GET /healthz`. Serve the page from `server.js` on the PC and this is
+   the only step: open `http://localhost:3011` and it connects by itself.
+2. **an address saved once** — typed into "Connect to my PC", or passed once as
+   `?host=<host[:port]>`. It lives in that browser's localStorage and is retried on every
+   load after that.
+3. **nothing** — static mode.
 
 | Result | Mode | Behaviour |
 |---|---|---|
 | `200 ok` | **live** | imports noVNC, connects `ws(s)://<host>/websockify`, enables the tools |
-| anything else | **static** | draws a sample session panel, disables the tools, says so in the banner |
+| anything else | **static** | draws a sample session panel, disables the tools, offers the address field |
 
 That is what makes the GitHub Pages copy honest: Pages serves the client but cannot run
 the backend, so the page reports the mode instead of pretending. Same file, two hosts,
@@ -80,15 +87,33 @@ process is up; that single endpoint is what decides live vs. static.
 
 ## Point it at your own PC
 
-Deskline speaks RFB, so it does not care what is behind port 5900.
+**Same origin is the automatic case.** Run `server.js` on the PC, open
+`http://localhost:3011` there, and the page finds the desktop with nothing configured.
+From a phone or another machine on the same network, `http://<pc-name>:3011` behaves the
+same way — the page and the bridge are one origin, so the probe just succeeds.
 
-- **Linux** — `x11vnc -display :0 -localhost -nopw -forever -shared`, then set
-  `VNC_HOST`/`VNC_PORT` to reach it.
-- **Windows** — install TightVNC or UltraVNC, bind it to loopback, and forward 5900 to
-  the host running `server.js` (SSH `-L 5900:127.0.0.1:5900`, or run `server.js` on the
-  PC itself). Screen updates from a desktop compositor are much slower than a 4K60 game
-  feed; for high frame rates Sunshine + Moonlight is the better tool. Deskline is the
-  zero-install, any-browser path.
+**From a page hosted elsewhere, nothing is automatic, and that is a browser rule.** A page
+cannot scan a LAN, and a home PC is behind NAT. What this page does instead is remember
+one address: type it into "Connect to my PC", or link it once as
+`?host=<host[:port]>`. It is saved in that browser and retried on every load. Two hard
+limits decide whether that can work:
+
+- **An HTTPS page can only reach HTTPS/WSS.** `http://192.168.1.20:3011` and `ws://` are
+  blocked as mixed content, so the PC needs TLS in front of the bridge (reverse proxy or
+  a tunnel that terminates HTTPS).
+- **The address must be reachable from the browser.** `192.168.x.x` only resolves on that
+  network; from outside, the PC needs a tunnel or a port forward.
+
+A bare host gets `:3011` on an HTTP page and 443 on an HTTPS page.
+
+Deskline speaks RFB, so it does not care what is behind the bridge.
+
+- **Linux** — `x11vnc -display :0 -localhost -nopw -forever -shared`.
+- **Windows** — TightVNC or UltraVNC bound to loopback, with `server.js` on the same
+  machine (`npm install`, `VNC_PORT=5900 node server.js`) so both ends are local. Screen
+  updates from a desktop compositor are much slower than a 4K60 game feed; for high frame
+  rates Sunshine + Moonlight is the better tool. Deskline is the zero-install,
+  any-browser path.
 
 Keep the VNC server on `localhost` and let `server.js` be the only thing exposed. If you
 must expose it directly, put a password and TLS in front of it — RFB sends credentials

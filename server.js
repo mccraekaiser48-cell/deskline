@@ -29,7 +29,12 @@ const server = http.createServer((req, res) => {
   let rel = decodeURIComponent((req.url || '/').split('?')[0]);
   if (rel === '/') rel = '/index.html';
   if (rel === '/healthz') {
-    res.writeHead(200, { 'content-type': 'text/plain' });
+    // Readable from a page served elsewhere (e.g. GitHub Pages pointing at this bridge).
+    res.writeHead(200, {
+      'content-type': 'text/plain',
+      'access-control-allow-origin': '*',
+      'cache-control': 'no-store',
+    });
     return res.end('ok\n');
   }
   const file = path.join(ROOT, path.normalize(rel));
