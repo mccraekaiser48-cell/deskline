@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Deskline (static build) — your desktop, in a browser tab</title>
+<title>Deskline — your desktop, in a browser tab</title>
 <meta name="description" content="A clientless remote desktop: one WebSocket carries the framebuffer, keyboard and pointer, and pastes text into the session. No plugin, no agent on the viewing device." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231B57E8'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E" />
 <style>
@@ -481,7 +481,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     hintEl.textContent = 'Static build — no streaming backend on this host';
 
     // No backend, no framebuffer: show a sample of the session output instead of a
-    // still image, so the published page stays a single self-contained text file.
+    // still image, so the page stays a single self-contained text file.
     const term = document.createElement('div');
     term.className = 'term';
     term.setAttribute('aria-label', 'Sample output from the remote shell');
