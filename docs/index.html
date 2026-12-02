@@ -105,7 +105,6 @@
 
   .screen { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0A1424; overflow: hidden; }
   .screen canvas { outline: none; }
-  .screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .screen-boot {
     position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px;
     color: #8FA6C6; font-size: 13.5px; letter-spacing: .02em;
@@ -185,24 +184,30 @@
   footer p { margin: 0; color: var(--muted); font-size: 13px; }
   footer code { font-size: 12px; background: var(--tint); padding: 2px 6px; border-radius: 6px; }
 
-  /* poster mode: only the framebuffer, at native size, for screenshots/OG images */
-  body[data-view="poster"] header.site,
-  body[data-view="poster"] .hero-copy,
-  body[data-view="poster"] .notice,
-  body[data-view="poster"] section,
-  body[data-view="poster"] footer,
-  body[data-view="poster"] .chrome,
-  body[data-view="poster"] .toolbar { display: none; }
-  body[data-view="poster"] .wrap { max-width: none; padding: 0; }
-  body[data-view="poster"] .hero { display: block; padding: 0; }
-  body[data-view="poster"] .viewer { border: 0; border-radius: 0; box-shadow: none; }
-  body[data-view="poster"] .screen { aspect-ratio: auto; height: 100vh; }
-
   @media (max-width: 940px) {
     .hero { grid-template-columns: 1fr; gap: 34px; padding-top: 44px; }
     h1 { font-size: 40px; }
     .grid3, .steps { grid-template-columns: 1fr; }
     .links { display: none; }
+  }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 0 18px; }
+    nav { gap: 12px; height: 62px; }
+    .brand { font-size: 15px; }
+    .nav-cta { gap: 8px; }
+    .nav-cta .ghost { display: none; }
+    .btn { padding: 9px 15px; font-size: 13.5px; white-space: nowrap; }
+    h1 { font-size: 33px; }
+    .lede { font-size: 16px; }
+    .hero-actions { gap: 9px; }
+    .hero-note { align-items: flex-start; }
+    .term { font-size: 10.5px; line-height: 1.6; padding: 14px; }
+    .term .wide { display: none; }
+    .screen-tag { left: 8px; bottom: 8px; font-size: 10.5px; padding: 3px 8px; }
+    .chrome .title { font-size: 11px; }
+    .toolbar { gap: 6px; }
+    .tool { padding: 6px 9px; font-size: 11.5px; }
   }
 </style>
 </head>
@@ -394,9 +399,6 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
   const footerMode = document.getElementById('footer-mode');
   const buttons = ['btn-full', 'btn-fit', 'btn-reconnect'].map((id) => document.getElementById(id));
 
-  const params = new URLSearchParams(location.search);
-  const posterMode = params.has('poster');
-
   let rfb = null;
   let fitting = true;
 
@@ -488,8 +490,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
       ':99',
       '<span class="p">$</span> uname -sr',
       'Linux 6.8.0-88-generic',
-      '<span class="p">$</span> x11vnc -display :99 -localhost -nopw -forever -shared',
-      '<span class="dim">The VNC server is up. Streaming the framebuffer over RFB…</span>',
+      '<span class="wide"><span class="p">$</span> x11vnc -display :99 -localhost -nopw -forever -shared\n<span class="dim">The VNC server is up. Streaming the framebuffer over RFB…</span></span>',
       '<span class="p">$</span> <span class="caret"></span></pre>',
     ].join('\n');
     screenEl.appendChild(term);
@@ -510,6 +511,13 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
     heroNote.textContent = 'Static build — the client is real, the backend is not here.';
     document.getElementById('hero-dot').classList.add('warn');
     document.getElementById('eyebrow-dot').classList.add('warn');
+
+    // Nothing to launch on a host with no backend, so the call to action points at the
+    // explanation instead of doing nothing when it is clicked.
+    const quiet = document.querySelector('.hero-actions .btn-quiet');
+    if (quiet) quiet.style.display = 'none';
+    document.getElementById('hero-launch').textContent = 'See how it works';
+    document.getElementById('nav-launch').textContent = 'How it works';
     footerMode.textContent = 'Mode: static (no streaming backend on this host)';
   }
 
@@ -552,20 +560,18 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
 
   for (const id of ['hero-launch', 'nav-launch']) {
     document.getElementById(id).addEventListener('click', () => {
-      document.getElementById('session').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const live = document.body.dataset.mode === 'live';
+      document.getElementById(live ? 'session' : 'how').scrollIntoView({
+        behavior: 'smooth',
+        block: live ? 'center' : 'start',
+      });
       if (rfb) rfb.focus();
     });
   }
 
-  if (posterMode) {
-    document.body.dataset.view = 'poster';
-    document.body.dataset.mode = 'live';
-    connect();
-  } else {
-    const live = await probe();
-    if (live) liveMode();
-    else staticMode();
-  }
+  const live = await probe();
+  if (live) liveMode();
+  else staticMode();
 </script>
 </body>
 </html>
