@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Deskline (static build) — your desktop, in a browser tab</title>
-<meta name="description" content="A clientless remote desktop: one WebSocket carries the framebuffer, keyboard, pointer and clipboard. No plugin, no agent on the viewing device." />
+<meta name="description" content="A clientless remote desktop: one WebSocket carries the framebuffer, keyboard and pointer, and pastes text into the session. No plugin, no agent on the viewing device." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231B57E8'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E" />
 <style>
   :root {
@@ -27,6 +27,8 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
+  /* the site header is sticky, so in-page targets have to clear it */
+  html { scroll-padding-top: 84px; }
   body {
     font-family: var(--font);
     color: var(--ink);
@@ -170,7 +172,6 @@
     border-radius: 14px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.65;
   }
   pre.code .c { color: #7E93B5; }
-  pre.code .p { color: #6FC3A0; }
 
   .notice { display: flex; gap: 14px; align-items: flex-start; border: 1px solid #F2D9A8; background: #FFFBF2; border-radius: 14px; padding: 16px 18px; margin: 12px 0 0; }
   .notice .tag { font-size: 12px; font-weight: 700; color: #8A5A00; background: #FCEBC8; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
@@ -238,8 +239,8 @@
         <span class="eyebrow"><span class="dot" id="eyebrow-dot"></span> Clientless remote desktop</span>
         <h1>Your desktop,<br />in a <span class="accent">browser tab</span>.</h1>
         <p class="lede">
-          One WebSocket carries the screen, keyboard, pointer and clipboard. No plugin,
-          no extension, nothing to install on the device you view from.
+          One WebSocket carries the screen, keyboard and pointer — and pastes text into the
+          session. No plugin, no extension, nothing to install on the device you view from.
         </p>
         <div class="hero-actions">
           <button class="btn btn-primary" id="hero-launch">Launch session</button>
@@ -345,8 +346,9 @@ gcc -shared -fPIC -O2 -o deps-root/lib/xkbshim.so scripts/xkbshim.c -ldl
 <span class="c"># 2. start the desktop and the RFB server on 127.0.0.1:5900</span>
 ./scripts/start-desktop.sh
 
-<span class="c"># 3. serve this page and the WebSocket bridge on one port</span>
+<span class="c"># 3. vendor the noVNC bundle, then serve the page and the WebSocket bridge</span>
 npm install
+npm i @novnc/novnc &amp;&amp; cp -r node_modules/@novnc/novnc docs/vendor/novnc
 node server.js            <span class="c"># → http://localhost:3011</span></pre>
       <p class="hint" style="margin-top: 12px;">
         The X server hardcodes <code>/usr/bin/xkbcomp</code>; <code>xkbshim.so</code> rewrites that call through
@@ -363,7 +365,7 @@ node server.js            <span class="c"># → http://localhost:3011</span></pr
         <div class="card">
           <div class="icon">⌁</div>
           <h3>One connection</h3>
-          <p>A single WebSocket carries framebuffer, input and clipboard, so it survives proxies and school networks.</p>
+          <p>A single WebSocket carries framebuffer and input — and pastes text — so it survives proxies and school networks.</p>
         </div>
         <div class="card">
           <div class="icon">◫</div>
