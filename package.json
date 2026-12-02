@@ -1,0 +1,20 @@
+{
+  "name": "deskline",
+  "version": "1.0.0",
+  "description": "Clientless remote desktop: one Node process serving the noVNC client and bridging its WebSocket to a VNC server.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "vnc",
+    "novnc",
+    "remote-desktop",
+    "websockify"
+  ],
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "ws": "^8.23.1"
+  }
+}

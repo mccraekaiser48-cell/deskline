@@ -1,2 +1,103 @@
-# deskline
-Clientless browser remote desktop: RFB over WebSocket on one port, with a static GitHub Pages build.
+# Deskline
+
+A clientless remote desktop for the browser. One Node process serves the client **and**
+bridges a WebSocket to a VNC server, so the whole app is a single origin on a single
+port — no reverse proxy, no tunnel, no plugin, nothing installed on the device you view
+from.
+
+```
+browser ──HTTP──▶ server.js ──static files──▶ index.html
+        ──WS────▶ /websockify ──TCP──▶ x11vnc:5900 ──▶ Xvfb :99 ──▶ xterm
+```
+
+## What is in this repo
+
+| Path | What it is |
+|---|---|
+| `docs/` | the published page (GitHub Pages serves this folder) |
+| `server.js` | static file server + WebSocket→TCP bridge, one port |
+| `package.json` | the one runtime dependency (`ws`) |
+
+The streaming host is not in here: `Xvfb`, `xterm` and `x11vnc` are separate processes
+that the server connects to over loopback. Any VNC server works — that is the whole
+point of the last section.
+
+## Two modes, one page
+
+The page probes `GET /healthz` as it loads:
+
+| Result | Mode | Behaviour |
+|---|---|---|
+| `200 ok` | **live** | imports noVNC, connects `ws(s)://<host>/websockify`, enables the tools |
+| anything else | **static** | inlines a recorded frame, disables the tools, says so in the banner |
+
+That is what makes the GitHub Pages copy honest: Pages serves the client but cannot run
+the backend, so the page reports the mode instead of pretending. Same file, two hosts,
+no build step and no branch to keep in sync by hand.
+
+## How it works
+
+| Process | Role | Listens on |
+|---|---|---|
+| `Xvfb` | virtual X11 server holding a 1600×900×24 framebuffer | unix socket `:99` |
+| `xterm` | the application drawing into that framebuffer | — |
+| `x11vnc` | RFB 3.8 server, sends only damaged rectangles | `127.0.0.1:5900` |
+| `server.js` | static files + WebSocket→TCP bridge | `0.0.0.0:3011` |
+| noVNC 1.7 | client: decodes RFB to a canvas, sends input | your tab |
+
+Protocol: `RFB 003.008` → security type 1 (None) → ServerInit → SetPixelFormat,
+SetEncodings → a continuous loop of `FramebufferUpdateRequest` / `FramebufferUpdate`.
+Pointer and key events travel back over the same socket, so a keypress is one RFB
+message, not an HTTP round trip.
+
+Browsers cannot open a raw TCP socket. `server.js` accepts the HTTP `Upgrade` on
+`/websockify`, opens a TCP connection to port 5900, and pipes bytes both ways verbatim —
+text frames are RFB data, not commands.
+
+The VNC server has no password because it never leaves loopback: only `server.js` can
+reach port 5900, and `server.js` is the process serving the page.
+
+## Run the client
+
+```sh
+npm install
+VNC_HOST=127.0.0.1 VNC_PORT=5900 PORT=3011 node server.js
+# → http://localhost:3011
+```
+
+`PORT`, `VNC_HOST` and `VNC_PORT` are the only knobs. `/healthz` answers `ok` while the
+process is up; that single endpoint is what decides live vs. static.
+
+## Point it at your own PC
+
+Deskline speaks RFB, so it does not care what is behind port 5900.
+
+- **Linux** — `x11vnc -display :0 -localhost -nopw -forever -shared`, then set
+  `VNC_HOST`/`VNC_PORT` to reach it.
+- **Windows** — install TightVNC or UltraVNC, bind it to loopback, and forward 5900 to
+  the host running `server.js` (SSH `-L 5900:127.0.0.1:5900`, or run `server.js` on the
+  PC itself). Screen updates from a desktop compositor are much slower than a 4K60 game
+  feed; for high frame rates Sunshine + Moonlight is the better tool. Deskline is the
+  zero-install, any-browser path.
+
+Keep the VNC server on `localhost` and let `server.js` be the only thing exposed. If you
+must expose it directly, put a password and TLS in front of it — RFB sends credentials
+weakly obfuscated, not encrypted.
+
+## The published page
+
+`docs/` is served by GitHub Pages from `main`. The page is deliberately
+self-contained: the poster is inlined as a data URI and the noVNC bundle is only
+imported at runtime by `connect()`, which the static build never calls. Result: one HTML
+file with no sibling assets, which works on any static host, including opening it from
+disk.
+
+`docs/.nojekyll` stops Pages from running Jekyll over the output.
+
+## Live demo
+
+The live instance runs in a Linux sandbox (Xvfb + xterm + x11vnc + `server.js`). Its
+preview URL is issued per session and bound to the host's own browser panel — request it
+from anywhere else and you get `403 This preview is private`, even while the server is
+healthy. That is a property of the preview host, not of this app, and it is the reason
+the static Pages build exists as the shareable link.
