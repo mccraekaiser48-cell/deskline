@@ -16,10 +16,11 @@ browser ──HTTP──▶ server.js ──static files──▶ index.html
 |---|---|
 | `docs/` | the client page; GitHub Pages serves this folder |
 | `server.js` | static file server + WebSocket→TCP bridge, one port |
+| `scripts/` | headless X desktop without root: package fetcher, Xvfb/xterm/x11vnc launcher, the `xkbcomp` shim |
 | `package.json` | the one runtime dependency (`ws`) |
 
-The streaming host is not in here: `Xvfb`, `xterm`, `x11vnc` and the noVNC bundle are
-separate. Any VNC server works — that is the point of the last section.
+The noVNC bundle is not vendored here; the page imports it from `./vendor/novnc` when it
+exists and reports the missing bundle when it does not.
 
 ## Two modes, one page
 
@@ -32,7 +33,7 @@ The page probes `GET /healthz` as it loads:
 
 That is what makes the GitHub Pages copy honest: Pages serves the client but cannot run
 the backend, so the page reports the mode instead of pretending. Same file, two hosts,
-no build step and no branch to keep in sync by hand.
+no separate branch to keep in sync by hand.
 
 ## How it works
 
@@ -59,17 +60,23 @@ reach port 5900, and `server.js` is the process serving the page.
 ## Run it
 
 ```sh
-npm install
-# the page imports noVNC from ./vendor/novnc/core/rfb.js, so vendor the bundle next to it:
-npm i @novnc/novnc && cp -r node_modules/@novnc/novnc docs/vendor/novnc
+# 1. a headless X desktop + RFB server on 127.0.0.1:5900 — no root, no apt
+python3 scripts/fetch-debs.py xvfb x11vnc x11-xkb-utils xkb-data xterm x11-xserver-utils
+gcc -shared -fPIC -O2 -o deps-root/lib/xkbshim.so scripts/xkbshim.c -ldl
+./scripts/start-desktop.sh
 
-VNC_HOST=127.0.0.1 VNC_PORT=5900 PORT=3011 node server.js
-# → http://localhost:3011
+# 2. the client + WebSocket bridge on one port
+npm install
+npm i @novnc/novnc && cp -r node_modules/@novnc/novnc docs/vendor/novnc
+VNC_HOST=127.0.0.1 VNC_PORT=5900 PORT=3011 node server.js   # → http://localhost:3011
 ```
 
+`xkbshim.so` exists because the X server shells out to a hardcoded `/usr/bin/xkbcomp`;
+without root that path cannot be created, so the shim rewrites the command through
+`LD_PRELOAD`.
+
 `PORT`, `VNC_HOST` and `VNC_PORT` are the only knobs. `/healthz` answers `ok` while the
-process is up; that single endpoint is what decides live vs. static. Without the noVNC
-bundle the page still loads and tells you the bundle is missing.
+process is up; that single endpoint is what decides live vs. static.
 
 ## Point it at your own PC
 
