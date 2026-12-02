@@ -89,6 +89,8 @@ weakly obfuscated, not encrypted.
 
 ## The published page
 
+Published at <https://mccraekaiser48-cell.github.io/deskline/>.
+
 `docs/` is served by GitHub Pages from `main`. The page is deliberately self-contained:
 no sibling assets, no inlined binaries, and the noVNC bundle is only imported at runtime
 by `connect()`, which the static build never calls. One text file that works on any
